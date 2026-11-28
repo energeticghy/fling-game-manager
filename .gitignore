@@ -1,0 +1,28 @@
+# 构建产物
+dist/
+build/
+*.spec.bak
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# 运行期数据（便携模式写在程序目录，不要提交）
+cache/
+logs/
+trainers/
+config.json
+library.json
+installed_trainers.json
+aliases.json
+translations_zh.json
+steam_names_zh.json
+
+# 系统/编辑器
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

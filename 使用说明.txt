@@ -1,0 +1,343 @@
+# 风灵月影游戏管理器 (FLiNG Game Manager) v2.0.1
+
+Windows 桌面工具：**自动扫描本机 Steam / Epic / GOG 游戏 → 同时匹配风灵月影（flingtrainer.com）与小幸修改器（xiaoxingjie.com）→ 一键下载、启动、检查更新**，并把英文游戏名显示成中文。
+
+- 两个修改器来源：**风灵月影**（768 个修改器）+ **小幸修改器**（57 个中文游戏修改器），界面里用「来源」列区分，可在设置里单独开关
+- 扫描平台：**只保留 Steam / Epic / GOG**（2.0 起移除微软商店 / EA / Ubisoft / 战网）
+- 中文译名：内置 716 条人工整理词典 + **Steam 官方中文名**（自动读取 Steam 客户端本地缓存，离线、瞬间完成），修改器库支持中文搜索
+- 界面：Python + tkinter，壁纸 + 磨砂半透明面板 + 自绘半透明列表，**启动不再弹出黑色控制台窗口**
+- 便携模式：所有数据（配置 / 已下载修改器 / 缓存 / 日志）都在程序自己的目录里，不写注册表、不写 AppData
+
+---
+
+## 一、快速开始
+
+- **安装版**：双击安装包 `FlingGameManager-Setup-v2.0.1.exe`，装好后从开始菜单或桌面快捷方式启动（默认装在 `C:\FLYYGLQ`，老用户会原地升级，已下载的修改器和配置都保留）。
+- **便携版**：直接双击 `FlingGameManager.exe`（整个 `FlingGameManager` 文件夹拷到哪都能用）。
+- **源码方式**：双击 `启动.bat`（自动找 Python、缺依赖自动装、用 `pythonw` 无控制台启动）。
+
+命令行：
+
+```bat
+python main.py                        :: 图形界面
+python main.py --console scan         :: 扫描并打印匹配结果
+python main.py --console catalog 艾尔登法环
+python main.py --console install "Cyberpunk 2077"
+python main.py --console check --update
+```
+
+依赖：Python 3.10+，`requests`、`beautifulsoup4`（可选 `lxml`、`pillow`，界面用）。
+
+```bat
+pip install requests beautifulsoup4 lxml pillow
+```
+
+---
+
+## 二、2.0 改了什么
+
+1. **扫描平台收敛到三个**
+   v1.6 支持 Steam / Epic / GOG / 微软商店 / EA App / Ubisoft Connect / 战网 七个平台。
+   2.0 只留 **Steam / Epic / GOG**，其余平台的扫描代码与设置开关全部删除
+   （它们本来也列不出"未安装的游戏"，本地缓存还都是加密的）。
+
+2. **新增小幸修改器来源**
+   - 目录来自 [xiaoxingjie.com](https://www.xiaoxingjie.com/) 的公开文章接口，自动解析：
+     游戏名、版本号（如 V1.7.0）、更新时间、下载链接（百度网盘 / MediaFire）、功能列表与更新日志
+   - 与风灵月影条目混在同一个列表里，用「来源」列和来源筛选区分
+   - 下载：优先用 MediaFire 直链自动下载；只有百度网盘时，程序会提示并打开下载页面
+   - 更新检查：比对站点最新版本号 / 更新日期与本地记录
+
+3. **启动不再弹出黑色控制台窗口**
+   旧版用 `--console` 方式打包，再靠 `ShowWindow(hwnd, 0)` 隐藏控制台；当系统默认终端是
+   Windows Terminal 时，这个隐藏会失效，启动瞬间会弹出一个黑色终端窗口。
+   2.0 直接按 **Windows 子系统（windowed）** 打包，程序根本不创建控制台，从根上解决。
+
+4. **中文名更准（v2.0.1）**
+   旧版只靠内置词典，Dict 里没有的游戏就显示英文（比如 Phantom Blade Zero 应是「影之刃零」）。
+   现在扫描后会自动读 Steam 客户端本地的 `appcache\appinfo.vdf`，里面有每个游戏的
+   **官方简中名**（`common.name_localized.schinese`），完全离线、瞬间完成，
+   已安装和「库内未安装」的 Steam 游戏都能补上；词典 + Steam 官方名两层兜底，
+   Steam 没装或新游戏还没本地缓存时才退回英文。
+
+5. **GOG Galaxy 库内游戏修好了（v2.0.1）**
+   Galaxy 新版本的「标题」数据类型 id 从 1134 变成了 1666，旧解析逻辑只认 1134，
+   导致明明登录了 Galaxy 也读不到库（读出来 0 个）。现在按 `GamePieceTypes.type='title'`
+   动态识别，并支持 `{"title": "..."}` 这种 JSON 值；本机实测一次读出
+   **1063 个库内游戏（Steam 450 / Epic 579 / GOG 34）**，其中已安装 4 个。
+   状态栏还会显示「已连接：Steam、Epic」，没连接时会提示去 Galaxy 里登录。
+
+6. **高 DPI 字体修复（v2.0.1）**
+   「全部平台」下拉框、菜单栏这类 ttk 控件之前用的是系统默认 9pt 字体，在 175% 缩放的
+   4K 屏上明显偏小。现在统一按界面缩放设置 Tk 默认字体，所有控件的字号一致。
+
+7. **默认壁纸换成你指定的图片（v2.0.1）**
+   `data/background.jpg`（深浅色壁纸都行：程序会按平均亮度自动提亮深色壁纸，
+   保证磨砂面板上的深色文字看得清）。想换回来随时用「外观 → 更换壁纸」。
+
+8. **界面重做**
+   - 统一的自绘控件：扁平标签栏、胶囊按钮、圆角搜索框、卡片式设置区
+   - 列表行是**半透明**的，壁纸能透出来（`ttk.Treeview` 做不到），表头可点击排序
+   - 每行带彩色状态图标（绿=已最新 / 橙=有新版本 / 蓝=可下载 / 红叉=无修改器）
+   - 窗口缩放、800 行列表滚动都不卡；下载有进度条
+
+---
+
+## 三、功能
+
+### 1. 一键扫描本机游戏
+
+| 平台 | 识别方式 |
+| --- | --- |
+| Steam | 注册表 `SteamPath` + `libraryfolders.vdf`（多库盘，新旧格式）+ `appmanifest_*.acf`，并支持在设置里追加库目录 |
+| Epic | `%PROGRAMDATA%\Epic\UnrealEngineLauncher\LauncherInstalled.dat` + `Manifests\*.item` |
+| GOG | 注册表 `GOG.com\Games\*` + 各盘 `GOG Games` 目录 + 卸载项兜底 |
+| 自定义 | 设置里添加任意目录，递归 3 层自动识别游戏目录与主程序（绿色版 / 学习版用） |
+
+自动过滤 `Steamworks Common Redistributables`、Proton、Unreal Engine、GOG Galaxy 客户端之类的非游戏项。
+每个平台都可以在「设置 → 扫描平台」里单独开关。
+
+### 2. 我的游戏 / 所有游戏（含未安装）
+
+- **我的游戏**：本机已安装的游戏，每行标注修改器状态、可用修改器、来源、版本
+- **所有游戏（含未安装）**：读取 GOG Galaxy 的本地数据库，能列出你在 Steam / Epic / GOG 上
+  **拥有但没安装**的游戏（前提：装过 GOG Galaxy 并登录一次，让它把库同步到本地）。
+  本机实测读出 1063 个库内游戏（Steam 450 / Epic 579 / GOG 34），其中 122 个能匹配到修改器；
+  默认勾着「只看有修改器的」，取消勾选可看全部。状态栏会显示「已读取 GOG Galaxy 库」与已连接平台。
+- 支持搜索、平台筛选、「只看有修改器的」「隐藏已安装」「仅显示可更新」
+- 行内「操作」列：
+  - 已下载且是最新 → `一键启动`（默认**无窗口启动**，不弹 UAC、不闪黑框）
+  - 站点有新版本 → `一键更新`（直接下载最新版）
+  - 还没下载 → `下载`
+- 底部操作栏：一键下载/更新、启动、以管理员启动、详情/版本、打开目录、手动绑定、解除绑定
+
+### 3. 自动匹配修改器
+
+按「紧凑键相等 → 去版次词相等 → 罗马/阿拉伯数字等价 → 包含关系 → 关键词重合/相似度」打分，
+置信度 ≥ 0.8 视为匹配。三道防错闸（都是为了不要把错误的修改器塞给玩家）：
+
+- **数字（代数/年份）必须一致**：`Borderlands 2` 不会匹配到「无主之地3」、`Alan Wake` 不会匹配到 `Alan Wake 2`
+- **必须有有意义的关键词重合**：`Raft` 不会因为 "raft" 恰好是 "mine**craft**forWindows" 的子串而误判
+- **同分时优先标题更短的条目**：那通常是本体，而不是 `(DLC 名)` 资料片
+
+跨语言：风灵月影用英文名匹配，小幸用中文名匹配；两边都会对照内置中文词典。
+匹配不准时用「手动绑定」，绑定会被记住（`aliases.json`）。回归用例：`tools/test_matcher.py`。
+
+### 4. 中文显示
+
+游戏与修改器都显示中文（如 `巫师3：狂猎 次世代版 (The Witcher 3: Wild Hunt – Remastered)`），
+修改器库支持中文关键词搜索（`艾尔登法环`、`只狼`、`赛博朋克` 都能命中）。
+
+中文名的来源顺序：
+
+1. 内置词典 `data/name_zh.json`（716 条人工整理）
+2. 用户词典 `translations_zh.json`（可自己加）
+3. **Steam 官方中文名**（读 Steam 客户端本地 `appcache\appinfo.vdf` 的
+   `common.name_localized.schinese`，离线、不需要 API key、瞬间完成；
+   已安装和库内未安装的 Steam 游戏都覆盖，实测本机补出 194 个库内游戏的中文名）
+4. 设置里可开启在线机器翻译兜底（需要联网）
+
+Epic / GOG 的游戏目前没有离线的官方中文名来源（各自启动器把库名存在加密数据里），
+只会用上面的词典，缺的话可用第 4 步或手动编辑 `translations_zh.json`。
+
+注意：Steam 官方名偶尔带书名号/空格（例：`赛博朋克 2077`、`《Apex 英雄》`），
+这是站点原文，不影响匹配（匹配前会做归一化）。
+
+### 5. 一键下载 / 更新 / 启动
+
+- **风灵月影**：站点有 Cloudflare 防护，程序先抓详情页拿 cookie，再带 Referer 请求下载地址，
+  拿到的是官方 exe（不是压缩包）；详情页可列出站点全部历史版本，任选下载
+- **小幸**：优先解析 MediaFire 直链下载；纯网盘条目会弹提示并打开页面，手动下载后放进修改器目录即可
+- 文件保存在设置里的修改器目录（默认 `<程序目录>\trainers\<来源>-<slug>\`，风灵月影沿用 `trainers\<slug>\`），
+  同目录写一份 `trainer-info.json`
+- 「启动修改器」默认用 `CREATE_NO_WINDOW` 无窗口启动；个别修改器需要管理员权限时改用「以管理员身份启动」
+
+### 6. 版本更新检查
+
+列表状态：`已是最新` / `有新版本` / `可下载` / `无修改器`；「检查更新」逐个比对站点最新版本，
+行内直接出现 `一键更新`；支持「工具 → 下载/更新所有可匹配的修改器」批量操作；可选启动时自动检查。
+
+---
+
+## 四、界面
+
+- **顶部**：标题 + 当前启用的修改器来源；菜单：文件 / 工具 / 外观 / 帮助
+- **标签栏**：我的游戏 · 所有游戏（含未安装）· 修改器库 · 设置
+- **修改器库**：浏览与搜索全部修改器（两个来源），可下载并启动、打开页面；双击看详情
+- **设置**：
+  - 扫描平台（Steam / Epic / GOG 三个开关）
+  - 修改器来源（风灵月影 / 小幸 两个开关）
+  - 修改器保存目录
+  - 自定义游戏目录（添加 / 删除）
+  - 界面外观（磨砂不透明度、更换壁纸、恢复默认）
+  - 网络（代理、请求超时）
+  - 其他（启动时检查更新、在线机器翻译）
+  - 数据与日志（打开数据目录 / 日志、清理页面缓存）
+- **外观菜单**：更换壁纸 / 恢复默认壁纸 / 磨砂不透明度
+- 快捷键：`F5` 重新扫描；列表里方向键、`Ctrl+A`、`Shift` 连选、双击看详情
+
+界面实现要点（`flingmgr/background.py`、`canvastable.py`、`widgets.py`）：
+
+- 窗口底色 = 壁纸降饱和 + 压亮；面板 = 从底图裁切后混白，比例就是「磨砂不透明度」（默认 35）
+- 列表是 `CanvasTable` 自绘：把表头、行底色、选中/悬浮色、操作胶囊**按 alpha 合成到磨砂底图**，
+  文字和图标再画在上层，所以行与行之间能透出壁纸
+- 图标是程序自己用 PIL 画的（4 倍超采样后缩小），不用 emoji —— Windows 上 Tk 找不到彩色 emoji 字体
+- 高 DPI 感知：启动时 `SetProcessDpiAwareness`，界面不发虚
+
+---
+
+## 五、目录结构
+
+```
+fling-gm-src/
+├─ main.py                  入口（GUI / CLI）
+├─ 启动.bat                 双击启动（源码方式）
+├─ build_exe.bat            打包成 exe（PyInstaller 单目录 + 无控制台）
+├─ build_installer.bat      生成安装包（Inno Setup）
+├─ FlingGameManager.spec    PyInstaller 配置
+├─ version_info.txt         exe 版本信息
+├─ data/
+│  ├─ name_zh.json          内置中英译名词典（714 条）
+│  ├─ background.png        默认壁纸
+│  ├─ app.ico / app_icon.png  图标
+├─ installer/FlingGameManager.iss
+├─ flingmgr/
+│  ├─ app.py                控制器（扫描 + 匹配 + 状态）
+│  ├─ cli.py                命令行
+│  ├─ main.py               启动逻辑
+│  ├─ ui.py                 主窗口与对话框
+│  ├─ models.py             模型、名称归一化、版本解析
+│  ├─ matcher.py            匹配与检索
+│  ├─ localization.py       中文译名
+│  ├─ trainers.py           下载 / 安装 / 启动 / 更新检查
+│  ├─ config.py             配置、安装登记表、绑定与译名覆盖
+│  ├─ paths.py / cache.py   路径与缓存
+│  ├─ library.py            库内游戏（GOG Galaxy）
+│  ├─ theme.py              颜色 / 字体 / 缩放
+│  ├─ scanners/             steam / epic / gog / manual / all
+│  ├─ fling/                风灵月影站点（http + source）
+│  ├─ xiaoxing/             小幸站点（http + source）
+│  ├─ background.py         壁纸与磨砂面板
+│  ├─ canvastable.py        自绘半透明列表
+│  ├─ widgets.py            标签栏 / 按钮 / 搜索框 / 卡片等
+│  └─ icons.py              自绘状态图标
+└─ tools/                   自检、冒烟测试、匹配回归
+```
+
+数据目录是**便携模式**：默认就在程序自己的文件夹里（打包后 = exe 所在目录），包含
+`config.json`、`library.json`、`installed_trainers.json`、`aliases.json`、`cache/`、`trainers/`、`logs/app.log`。
+整个文件夹可以拷到 U 盘直接用，**不往 AppData 写任何东西**。
+
+目录选择顺序：
+
+1. 环境变量 `FLINGMGR_HOME`（显式指定）
+2. **程序所在文件夹**（默认）
+3. `%LOCALAPPDATA%\FLiNG-Game-Manager`（仅当程序目录不可写）
+
+---
+
+## 六、打包 / 安装包
+
+```bat
+build_exe.bat
+:: 等价于
+python -m PyInstaller --noconfirm --clean FlingGameManager.spec
+```
+
+产物：`dist\FlingGameManager\`（`FlingGameManager.exe` + `_internal`），整个目录一起拷贝即可用。
+
+要点：**`console=False`（windowed）** 是 2.0 的关键 —— 不再创建控制台，因此不会出现
+旧版那种「启动闪一个黑色终端窗口」。`sys.stdout` 在 windowed 下是 `None`，程序内部已做兜底，不依赖控制台输出。
+
+```bat
+build_installer.bat
+:: 等价于
+"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\FlingGameManager.iss
+```
+
+产物：`dist\installer\FlingGameManager-Setup-v2.0.1.exe`。安装包特性：
+
+- 默认目录 `C:\FLYYGLQ`（沿用 1.6.1 的 AppId，老用户双击即原地升级；配置与已下载修改器保留）
+- 开始菜单快捷方式（程序 / 使用说明 / 卸载）+ 可选桌面快捷方式
+- 只对 `trainers`、`logs`、`cache` 开放 Users 组「修改」权限
+- 卸载时询问是否一并删除已下载的修改器与配置（默认保留）
+
+注意：**安装包文件名必须是纯 ASCII**，且放在纯 ASCII 路径下运行（中文路径会让 Setup 初始化直接失败）。
+
+---
+
+## 七、自检与测试
+
+```bat
+python tools/verify.py              :: 目录、配置、译名覆盖、目录抓取、匹配
+python tools/verify.py --scan       :: 额外真实扫描本机游戏
+python tools/verify.py --catalog    :: 额外真实抓取两个站点目录
+python tools/verify.py --download   :: 额外真实下载一个修改器
+python tools/test_matcher.py        :: 匹配质量回归
+python tools/test_scanners.py       :: 扫描器自测（含合成数据）
+python tools/gui_smoke.py --real    :: 真实建窗、切四个标签页并截图
+python tools/test_fling.py          :: 风灵月影数据源自测
+python tools/test_xiaoxing.py       :: 小幸数据源自测
+```
+
+---
+
+## 八、常见问题
+
+**1. 扫描不到游戏？**
+确认「设置 → 扫描平台」已勾选；绿色版/学习版游戏请把安装目录加到「自定义游戏目录」后重新扫描（F5）。
+
+**2. 下载失败 / 403？**
+风灵月影站点有 Cloudflare 防护，程序已内置「先访问页面再下载」；仍失败可稍后重试、调大「设置 → 请求间隔」，
+或点「详情 → 打开网页」手动下载后放进修改器目录再手动绑定。
+
+**3. 小幸的修改器下载不了？**
+小幸的下载位常常只有百度网盘。程序能自动下的会直接下；只有网盘的条目会提示并打开页面，
+手动下载后把 exe 放进修改器目录，再「手动绑定」即可。
+
+**4. 修改器启动后无效？**
+需要管理员权限，请用「以管理员身份启动」。个别杀软会误杀修改器，请加白名单。
+
+**5. 匹配错了？**
+选中游戏 →「手动绑定」→ 搜索并绑定；可随时「解除绑定」恢复自动匹配。
+
+**6. 启动时还有黑框？**
+2.0 已用 windowed 打包，正常不会有。若你的机器上仍出现，检查是否用的是旧版 exe，
+或把 `logs\app.log` 发给开发者。
+
+**7. 中文名缺失？**
+设置里开启在线机器翻译，或在数据目录新建 `translations_zh.json`（`{"英文名": "中文名"}`，重启生效）。
+
+---
+
+## 九、版本说明
+
+### v2.0.1（本次更新）
+
+- 修 GOG Galaxy 库读取：标题类型改为动态识别（1134 → 1666），本机读出 1063 个库内游戏
+- 新增 Steam 官方中文名（读本地 appinfo.vdf，离线），Phantom Blade Zero → 影之刃零
+- 修高 DPI 下 ttk 字体偏小（「全部平台」下拉框等）
+- 默认壁纸换成 `data/background.jpg`，深色壁纸自动提亮
+- 匹配性能：给匹配加了索引 + 缓存，1064 个库内游戏从 43 秒降到 0.6 秒；
+  同时收紧「关键词重合」规则（至少 2 个词元重合 + 长度过半），
+  修掉 `Destiny 2 → 鬼武者2`、`Football Manager 2024 → F1 Manager 2024` 这类误配
+
+### v2.0
+
+- 扫描平台只保留 Steam / Epic / GOG
+- 新增小幸修改器来源（目录 / 详情 / 下载 / 更新检查）
+- 启动不再弹出黑色控制台窗口（windowed 打包）
+- 界面重做：标签栏、胶囊按钮、卡片设置区、半透明自绘列表、下载进度条
+- 便携数据目录、老配置与已下载修改器自动兼容
+
+### v1.6
+
+- 列表改为 Canvas 自绘（能透出壁纸）、表头排序、键盘操作
+- 详情页历史版本、批量更新、检查更新
+
+---
+
+## 十、说明与免责
+
+- 本工具只读取本地游戏清单并从公开网站下载修改器，不修改游戏文件；
+- 修改器版权归原作者（FLiNG / 小幸）所有，请遵守其站点条款；仅供个人学习研究使用，请支持正版游戏。
