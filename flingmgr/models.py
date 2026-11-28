@@ -204,9 +204,14 @@ class Game:
     @property
     def display_name(self) -> str:
         zh = (self.title_zh or "").strip()
-        if zh and compact(zh) != compact(self.name):
-            return f"{zh} ({self.name})"
-        return zh or self.name
+        if not zh:
+            return self.name
+        zh_key, en_key = compact(zh), compact(self.name)
+        # 官方中文名有时本身带英文（"Wallpaper Engine：壁纸引擎"、"《Apex 英雄》"），
+        # 这种情况下别再拼一遍英文
+        if zh_key == en_key or (en_key and en_key in zh_key):
+            return zh
+        return f"{zh} ({self.name})"
 
     @property
     def sort_name(self) -> str:
