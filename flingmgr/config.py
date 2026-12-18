@@ -26,6 +26,9 @@ DEFAULTS: dict[str, Any] = {
     # 更新检查
     "auto_check_updates": True,
     "update_check_on_start": False,
+    # v2.1：启动时后台自动同步（扫描新游戏 + 同步两站目录 + 检查已装修改器更新 + 检查软件更新）
+    "startup_sync": True,
+    "check_app_update_on_start": True,
     "machine_translate": False,
     # 网络
     "request_timeout": 30,

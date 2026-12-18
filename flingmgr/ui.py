@@ -74,6 +74,8 @@ class MainWindow:
         self.argv = argv or []
         cfg = app.config
         self._closing = False
+        self._sync_running = False
+        self._pad = theme.scale(22)
         self._queue: queue.Queue = queue.Queue()
         self._busy = 0
         self._last_progress = 0.0
@@ -278,6 +280,8 @@ class MainWindow:
         menubar.add_cascade(label="文件", menu=file_menu)
 
         tool_menu = tk.Menu(menubar, tearoff=0)
+        tool_menu.add_command(label="立即同步（新游戏 + 站点目录 + 已装修改器更新）", command=self.on_sync_now)
+        tool_menu.add_separator()
         tool_menu.add_command(label="检查更新（已下载的修改器）", command=self.on_check_updates)
         tool_menu.add_command(label="下载/更新所有可匹配的修改器", command=self.on_update_all)
         tool_menu.add_separator()
@@ -302,22 +306,32 @@ class MainWindow:
         menubar.add_cascade(label="外观", menu=look_menu)
 
         help_menu = tk.Menu(menubar, tearoff=0)
+        help_menu.add_command(label="检查软件更新…", command=self.on_check_app_update)
+        help_menu.add_command(label="打开 GitHub 项目主页", command=self.on_open_repo)
+        help_menu.add_separator()
         help_menu.add_command(label="使用说明", command=self.on_open_help)
         help_menu.add_command(label="关于", command=self.on_about)
         menubar.add_cascade(label="帮助", menu=help_menu)
         self.root.configure(menu=menubar)
 
     def _build_root_layout(self) -> None:
-        pad = theme.scale(14)
+        # v2.1：整体左右留白加大（22），并且每个面板内部再留一圈内边距，
+        # 让右侧的胶囊/按钮、左侧的 logo/图标都不再贴着面板边缘。
+        pad = theme.scale(22)
+        self._pad = pad
+        inner = theme.scale(10)
+
         self.header = tk.Frame(self.root, bg=self.panel_bg)
-        self.header.pack(fill="x", padx=pad, pady=(pad, theme.scale(6)))
+        self.header.pack(fill="x", padx=pad, pady=(theme.scale(12), theme.scale(6)))
+        self._header_inner = tk.Frame(self.header, bg=self.panel_bg)
+        self._header_inner.pack(fill="x", padx=inner, pady=theme.scale(8))
 
         self._logo_photo = self._load_logo()
         if self._logo_photo is not None:
-            tk.Label(self.header, image=self._logo_photo, bg=self.panel_bg, bd=0).pack(
-                side="left", padx=(0, theme.scale(10))
+            tk.Label(self._header_inner, image=self._logo_photo, bg=self.panel_bg, bd=0).pack(
+                side="left", padx=(theme.scale(4), theme.scale(12))
             )
-        title_box = tk.Frame(self.header, bg=self.panel_bg)
+        title_box = tk.Frame(self._header_inner, bg=self.panel_bg)
         title_box.pack(side="left", fill="x", expand=True)
         self.title_label = tk.Label(
             title_box,
@@ -338,11 +352,11 @@ class MainWindow:
         )
         self.subtitle_label.pack(anchor="w", pady=(theme.scale(3), 0))
 
-        right_box = tk.Frame(self.header, bg=self.panel_bg)
-        right_box.pack(side="right")
+        right_box = tk.Frame(self._header_inner, bg=self.panel_bg)
+        right_box.pack(side="right", padx=(theme.scale(10), theme.scale(6)))
         self._chip_box = right_box
         self.version_chip = Chip(right_box, f"v{__version__}", color=theme.ACCENT)
-        self.version_chip.pack(side="right", padx=(theme.scale(8), 0))
+        self.version_chip.pack(side="right", padx=(theme.scale(10), 0))
         self.source_chip = Chip(right_box, self._source_summary(), color=theme.OK)
         self.source_chip.pack(side="right")
 
@@ -366,7 +380,7 @@ class MainWindow:
         self.pages[PAGE_SETTINGS] = self._build_settings_page()
 
         self.bottom = tk.Frame(self.root, bg=self.panel_bg)
-        self.bottom.pack(fill="x", padx=pad, pady=(theme.scale(8), pad))
+        self.bottom.pack(fill="x", padx=pad, pady=(theme.scale(6), theme.scale(14)))
         self._build_bottom_bar()
 
         self.show_page(PAGE_GAMES)
@@ -393,7 +407,7 @@ class MainWindow:
             [
                 {"key": "source", "title": "来源", "width": 96, "min_width": 78, "sortable": True, "anchor": "center"},
                 {"key": "trainer", "title": "修改器", "width": 250, "min_width": 150, "stretch": True, "priority": 0, "sortable": True, "anchor": "w"},
-                {"key": "version", "title": "版本", "width": 96, "min_width": 80, "sortable": True, "anchor": "center"},
+                {"key": "version", "title": "版本", "width": 116, "min_width": 96, "sortable": True, "anchor": "center"},
             ]
         )
         return columns
@@ -402,14 +416,16 @@ class MainWindow:
         page = tk.Frame(self.body, bg=self.page_bg)
         toolbar = tk.Frame(page, bg=self.panel_bg)
         toolbar.pack(fill="x", pady=(0, theme.scale(6)))
+        toolbar_inner = tk.Frame(toolbar, bg=self.panel_bg)
+        toolbar_inner.pack(fill="x", padx=theme.scale(12), pady=theme.scale(6))
 
         self._search_vars[page_key] = tk.StringVar()
-        search = SearchBox(toolbar, self._on_filter_changed, width=300, placeholder="搜索游戏 / 修改器…")
+        search = SearchBox(toolbar_inner, self._on_filter_changed, width=300, placeholder="搜索游戏 / 修改器…")
         search.pack(side="left")
         self._settings_widgets[f"search_{page_key}"] = search
 
         platform = ttk.Combobox(
-            toolbar,
+            toolbar_inner,
             values=["全部平台", "Steam", "Epic", "GOG", "自定义"],
             state="readonly",
             width=11,
@@ -419,30 +435,32 @@ class MainWindow:
         platform.pack(side="left", padx=(theme.scale(10), theme.scale(10)))
         self._settings_widgets[f"platform_{page_key}"] = platform
 
-        scan_btn = PillButton(toolbar, "扫描本机游戏", command=self.on_scan, kind="primary", font_size=10)
+        scan_btn = PillButton(toolbar_inner, "扫描本机游戏", command=self.on_scan, kind="primary", font_size=10)
         scan_btn.pack(side="right")
         self._settings_widgets[f"scan_{page_key}"] = scan_btn
         if with_installed:
-            lib_btn = PillButton(toolbar, "扫描库内游戏", command=self.on_scan_library, font_size=10)
+            lib_btn = PillButton(toolbar_inner, "扫描库内游戏", command=self.on_scan_library, font_size=10)
             lib_btn.pack(side="right", padx=(0, theme.scale(8)))
             self._settings_widgets[f"lib_{page_key}"] = lib_btn
-        refresh_btn = PillButton(toolbar, "检查更新", command=self.on_check_updates, font_size=10)
+        refresh_btn = PillButton(toolbar_inner, "检查更新", command=self.on_check_updates, font_size=10)
         refresh_btn.pack(side="right", padx=(0, theme.scale(8)))
         self._settings_widgets[f"check_{page_key}"] = refresh_btn
 
         # 第二行：过滤条件（单独一行，窗口窄的时候也不会和按钮打架）
         filters = tk.Frame(page, bg=self.panel_bg)
         filters.pack(fill="x", pady=(0, theme.scale(6)))
+        filters_inner = tk.Frame(filters, bg=self.panel_bg)
+        filters_inner.pack(fill="x", padx=theme.scale(12), pady=theme.scale(4))
         only_with = tk.BooleanVar(value=bool(self.app.config.get("only_with_trainer")))
         self._checkbox_vars[f"{page_key}_only_with"] = only_with
-        self._make_check(filters, "只看有修改器的", only_with).pack(side="left", padx=(0, theme.scale(14)))
+        self._make_check(filters_inner, "只看有修改器的", only_with).pack(side="left", padx=(0, theme.scale(14)))
         if with_installed:
             hide_installed = tk.BooleanVar(value=False)
             self._checkbox_vars[f"{page_key}_hide_installed"] = hide_installed
-            self._make_check(filters, "隐藏已安装", hide_installed).pack(side="left", padx=(0, theme.scale(14)))
+            self._make_check(filters_inner, "隐藏已安装", hide_installed).pack(side="left", padx=(0, theme.scale(14)))
         updatable = tk.BooleanVar(value=False)
         self._checkbox_vars[f"{page_key}_updatable"] = updatable
-        self._make_check(filters, "仅显示可更新", updatable).pack(side="left", padx=(0, theme.scale(14)))
+        self._make_check(filters_inner, "仅显示可更新", updatable).pack(side="left", padx=(0, theme.scale(14)))
 
         table = CanvasTable(
             page,
@@ -485,22 +503,24 @@ class MainWindow:
         page = tk.Frame(self.body, bg=self.page_bg)
         toolbar = tk.Frame(page, bg=self.panel_bg)
         toolbar.pack(fill="x", pady=(0, theme.scale(8)))
+        toolbar_inner = tk.Frame(toolbar, bg=self.panel_bg)
+        toolbar_inner.pack(fill="x", padx=theme.scale(12), pady=theme.scale(6))
 
         self._search_vars[PAGE_CATALOG] = tk.StringVar()
-        search = SearchBox(toolbar, self._on_filter_changed, width=320, placeholder="搜索修改器（中英文都行）…")
+        search = SearchBox(toolbar_inner, self._on_filter_changed, width=320, placeholder="搜索修改器（中英文都行）…")
         search.pack(side="left")
         self._settings_widgets["search_catalog"] = search
 
-        source = ttk.Combobox(toolbar, values=["全部来源", "风灵月影", "小幸"], state="readonly", width=10)
+        source = ttk.Combobox(toolbar_inner, values=["全部来源", "风灵月影", "小幸"], state="readonly", width=10)
         source.set("全部来源")
         source.pack(side="left", padx=(theme.scale(10), theme.scale(10)))
         self._settings_widgets["source_catalog"] = source
 
         only_downloaded = tk.BooleanVar(value=False)
         self._checkbox_vars["catalog_downloaded"] = only_downloaded
-        self._make_check(toolbar, "只看已下载", only_downloaded).pack(side="left")
+        self._make_check(toolbar_inner, "只看已下载", only_downloaded).pack(side="left")
 
-        reload_btn = PillButton(toolbar, "重新载入目录", command=lambda: self.on_load_catalog(refresh=True), font_size=10)
+        reload_btn = PillButton(toolbar_inner, "重新载入目录", command=lambda: self.on_load_catalog(refresh=True), font_size=10)
         reload_btn.pack(side="right")
         self._settings_widgets["reload_catalog"] = reload_btn
 
@@ -636,14 +656,34 @@ class MainWindow:
         ttk.Entry(net_row, textvariable=self._settings_widgets["proxy"], width=30, font=theme.font(10)).pack(side="left", padx=(theme.scale(6), theme.scale(14)))
         tk.Label(net_row, text="例：http://127.0.0.1:7890（留空=直连）", font=theme.font(9), fg=theme.TEXT_FAINT, bg=self.panel_bg).pack(side="left")
 
-        # --- 其他 ---
-        card_misc = Card(holder, title="其他", wallpaper=self.wallpaper, scrim=self._scrim())
+        # --- 启动同步 / 软件更新 / 其他 ---
+        card_misc = Card(holder, title="启动同步与软件更新", wallpaper=self.wallpaper, scrim=self._scrim())
         card_misc.pack(fill="x", pady=(0, theme.scale(10)))
         self._settings_widgets["card_misc"] = card_misc
-        self._settings_widgets["update_on_start"] = tk.BooleanVar(value=bool(cfg.get("update_check_on_start")))
+        self._settings_widgets["startup_sync"] = tk.BooleanVar(value=bool(cfg.get("startup_sync", True)))
+        self._settings_widgets["check_app_update_on_start"] = tk.BooleanVar(
+            value=bool(cfg.get("check_app_update_on_start", True))
+        )
+        misc_row1 = tk.Frame(card_misc.body, bg=self.panel_bg)
+        misc_row1.pack(fill="x", pady=(0, theme.scale(6)))
+        self._make_check(
+            misc_row1,
+            "启动时自动同步：扫描新游戏 + 同步风灵月影/小幸目录 + 检查已装修改器更新",
+            self._settings_widgets["startup_sync"],
+        ).pack(side="left", padx=(0, theme.scale(18)))
+        misc_row2 = tk.Frame(card_misc.body, bg=self.panel_bg)
+        misc_row2.pack(fill="x")
+        self._make_check(
+            misc_row2,
+            "启动时检查软件更新（GitHub）",
+            self._settings_widgets["check_app_update_on_start"],
+        ).pack(side="left", padx=(0, theme.scale(18)))
         self._settings_widgets["machine_translate"] = tk.BooleanVar(value=bool(cfg.get("machine_translate")))
-        self._make_check(card_misc.body, "启动时检查更新", self._settings_widgets["update_on_start"]).pack(side="left", padx=(0, theme.scale(18)))
-        self._make_check(card_misc.body, "缺失中文名时在线机器翻译（需要联网）", self._settings_widgets["machine_translate"]).pack(side="left")
+        self._make_check(misc_row2, "缺失中文名时在线机器翻译（需要联网）", self._settings_widgets["machine_translate"]).pack(
+            side="left", padx=(0, theme.scale(18))
+        )
+        PillButton(misc_row2, "立即检查软件更新…", command=self.on_check_app_update, font_size=9).pack(side="right")
+        PillButton(misc_row2, "打开 GitHub 项目", command=self.on_open_repo, font_size=9).pack(side="right", padx=theme.scale(6))
 
         # --- 数据 ---
         card_data = Card(holder, title="数据与日志", wallpaper=self.wallpaper, scrim=self._scrim())
@@ -684,14 +724,18 @@ class MainWindow:
     def _build_bottom_bar(self) -> None:
         bar = tk.Frame(self.bottom, bg=self.panel_bg)
         bar.pack(fill="x")
+        # 内层再留一圈边距：按钮/状态文字不贴面板边缘
+        inner = tk.Frame(bar, bg=self.panel_bg)
+        inner.pack(fill="x", padx=theme.scale(12), pady=theme.scale(6))
+        self._bottom_inner = inner
         # 先把按钮 pack 到右边（pack 是先到先得），保证状态文字再长也不会把按钮挤掉
-        self.btn_install = PillButton(bar, "一键下载 / 更新", command=self.on_install_selected, kind="primary", font_size=10)
-        self.btn_launch = PillButton(bar, "启动修改器", command=lambda: self.on_launch_selected(False), font_size=10)
-        self.btn_admin = PillButton(bar, "以管理员启动", command=lambda: self.on_launch_selected(True), font_size=10)
-        self.btn_detail = PillButton(bar, "详情 / 版本", command=self.on_details, font_size=10)
-        self.btn_folder = PillButton(bar, "打开目录", command=self.on_open_game_dir, font_size=10)
-        self.btn_bind = PillButton(bar, "手动绑定", command=self.on_bind, font_size=10)
-        self.btn_unbind = PillButton(bar, "解除绑定", command=self.on_unbind, font_size=10)
+        self.btn_install = PillButton(inner, "一键下载 / 更新", command=self.on_install_selected, kind="primary", font_size=10)
+        self.btn_launch = PillButton(inner, "启动修改器", command=lambda: self.on_launch_selected(False), font_size=10)
+        self.btn_admin = PillButton(inner, "以管理员启动", command=lambda: self.on_launch_selected(True), font_size=10)
+        self.btn_detail = PillButton(inner, "详情 / 版本", command=self.on_details, font_size=10)
+        self.btn_folder = PillButton(inner, "打开目录", command=self.on_open_game_dir, font_size=10)
+        self.btn_bind = PillButton(inner, "手动绑定", command=self.on_bind, font_size=10)
+        self.btn_unbind = PillButton(inner, "解除绑定", command=self.on_unbind, font_size=10)
         for btn in (
             self.btn_install,
             self.btn_launch,
@@ -703,13 +747,13 @@ class MainWindow:
         ):
             btn.pack(side="right", padx=(theme.scale(6), 0))
 
-        self.progress = ttk.Progressbar(bar, mode="determinate", length=theme.scale(160))
-        self.status_text = StatusText(bar, "", bg=self.panel_bg)
+        self.progress = ttk.Progressbar(inner, mode="determinate", length=theme.scale(160))
+        self.status_text = StatusText(inner, "", bg=self.panel_bg)
         try:
             self.status_text.configure(font=theme.font(9), anchor="w")
         except Exception:
             pass
-        self.status_text.pack(side="left", fill="x", expand=True, padx=(0, theme.scale(8)))
+        self.status_text.pack(side="left", fill="x", expand=True, padx=(theme.scale(4), theme.scale(8)))
 
     # =================================================================
     # 页面切换 & 表格填充
@@ -727,7 +771,7 @@ class MainWindow:
         if key == PAGE_SETTINGS:
             self.bottom.pack_forget()
         else:
-            self.bottom.pack(fill="x", padx=theme.scale(14), pady=(theme.scale(8), theme.scale(14)))
+            self.bottom.pack(fill="x", padx=getattr(self, "_pad", theme.scale(22)), pady=(theme.scale(6), theme.scale(14)))
         try:
             index = list(self.pages.keys()).index(key)
             self.tabbar.set_active(index)
@@ -799,8 +843,13 @@ class MainWindow:
             latest = parse_version(str(status.installed.get("latest_version") or "")) or str(
                 status.installed.get("latest_version") or ""
             )
-            if latest:
+            if latest and latest != version_text:
                 version_text = f"{version_text} → {latest}"
+            elif latest:
+                # 版本号没变、只是重新发布了（比如 12-09 更新）→ 用日期提示
+                latest_date = str(status.installed.get("latest_date") or "")
+                short = latest_date[5:10] if len(latest_date) >= 10 else "新"
+                version_text = f"{version_text} → {short}"
         elif not version_text and entry is not None:
             version_text = entry.version or ""
         cells = {
@@ -1078,22 +1127,175 @@ class MainWindow:
         self.app.rebuild_rows()
         self.refresh_status_table(PAGE_GAMES)
         self.refresh_status_table(PAGE_LIBRARY)
-        self._set_status("正在载入修改器目录…")
+        if not bool(self.app.config.get("startup_sync", True)):
+            # 关掉启动同步时，用「缓存目录 + 扫一遍本机」的最快路径
+            def job():
+                self.app.load_catalog(refresh=False, progress=lambda text: self.post(lambda: self._set_status(text)))
+                self.app.scan_installed(progress=lambda text: self.post(lambda: self._set_status(text)))
+                return self.app
 
-        def job():
-            self.app.load_catalog(refresh=False)
-            return self.app
+            def done(_app):
+                self._refresh_after_sync()
+                self._set_status(self._scan_summary() + " · F5 重新扫描")
 
-        def done(_app):
+            self.run_bg(job, done, busy_text="正在载入修改器目录…")
+            return
+        # v2.1：启动后在后台自动同步（新游戏 / 两站目录 / 已装修改器更新 / 软件更新）
+        self.root.after(120, lambda: self._startup_sync(auto=True))
+
+    def _refresh_after_sync(self) -> None:
+        """同步各阶段结束后刷新界面（只读内存数据，很快）。"""
+        try:
             self.refresh_status_table(PAGE_GAMES)
             self.refresh_status_table(PAGE_LIBRARY)
             self.refresh_catalog_table()
             self._update_chips()
-            # 目录载入后总是后台重扫一次本机游戏（很快，Steam 清单扫描 < 1s），
-            # 免得用户看到的是上次的旧列表
-            self.on_scan(show_dialog=False)
+        except Exception:
+            log.debug("同步后刷新界面失败", exc_info=True)
 
-        self.run_bg(job, done, busy_text="正在载入修改器目录…")
+    def on_sync_now(self) -> None:
+        if self._sync_running:
+            self._set_status("正在后台同步中，请稍候…")
+            return
+        self._startup_sync(auto=False)
+
+    def _startup_sync(self, auto: bool = False) -> None:
+        """启动同步：读缓存 → 同步两站目录 → 扫新游戏 → 同步库 → 检查已装修改器 → 检查软件更新。"""
+        if self._sync_running:
+            return
+        self._sync_running = True
+        config = self.app.config
+        check_app_update = bool(config.get("check_app_update_on_start", True)) if auto else True
+
+        def job():
+            app = self.app
+            result: dict = {
+                "new_games": [],
+                "catalog": {},
+                "trainer": {"total": 0, "update": 0, "latest": 0, "error": 0},
+                "app_update": None,
+                "galaxy": False,
+                "errors": [],
+            }
+
+            def step(text):
+                self.post(lambda: self._set_status(text))
+
+            # 1) 先读本地缓存：作为对比基线，界面也能立刻显示旧数据
+            try:
+                app.load_catalog(refresh=False)
+            except Exception as exc:
+                log.warning("读取目录缓存失败：%s", exc)
+            self.post(self._refresh_after_sync)
+
+            # 2) 同步风灵月影 / 小幸 目录（抓站点 → 更新本地缓存）
+            step("正在检查风灵月影 / 小幸 修改器目录更新…")
+            try:
+                app.load_catalog(
+                    refresh=True,
+                    progress=lambda text: self.post(lambda: self._set_status(text)),
+                )
+                result["catalog"] = dict(app.catalog_sync)
+            except Exception as exc:
+                log.warning("同步修改器目录失败：%s", exc)
+                result["errors"].append(f"目录同步失败：{exc}")
+            self.post(self._refresh_after_sync)
+
+            # 3) 扫描本机有没有新安装的游戏
+            step("正在扫描是否安装了新游戏…")
+            try:
+                app.scan_installed(progress=lambda text: self.post(lambda: self._set_status(text)))
+                result["new_games"] = [g.display_name for g in app.new_games]
+            except Exception as exc:
+                log.warning("扫描新游戏失败：%s", exc)
+                result["errors"].append(f"扫描游戏失败：{exc}")
+            self.post(self._refresh_after_sync)
+
+            # 4) 有 GOG Galaxy 就顺手同步库内游戏
+            try:
+                from .library import galaxy_available
+
+                if galaxy_available():
+                    step("正在同步 GOG Galaxy 库内游戏…")
+                    app.scan_library()
+                    result["galaxy"] = True
+            except Exception as exc:
+                log.debug("同步库内游戏失败：%s", exc)
+            self.post(self._refresh_after_sync)
+
+            # 5) 已下载的修改器：逐个查站点有没有新版本
+            try:
+                result["trainer"] = app.check_all_installed_updates(
+                    progress=lambda text: self.post(lambda: self._set_status(text))
+                )
+            except Exception as exc:
+                log.warning("检查已装修改器更新失败：%s", exc)
+                result["errors"].append(f"检查修改器更新失败：{exc}")
+            self.post(self._refresh_after_sync)
+
+            # 6) 软件自身更新（GitHub 仓库）
+            if check_app_update:
+                step("正在检查软件更新（GitHub）…")
+                try:
+                    from .selfupdate import check_latest
+
+                    result["app_update"] = check_latest(config=app.config)
+                except Exception as exc:
+                    log.warning("检查软件更新失败：%s", exc)
+                    result["errors"].append(f"检查软件更新失败：{exc}")
+            return result
+
+        def done(result):
+            self._sync_running = False
+            self._refresh_after_sync()
+            self._set_status(self._sync_summary(result))
+            info = result.get("app_update") or {}
+            if info.get("ok") and info.get("has_update"):
+                self._prompt_app_update(info)
+
+        def failed(exc):
+            self._sync_running = False
+            log.exception("启动同步失败")
+            self._set_status(f"启动同步失败：{exc}")
+
+        self.run_bg(job, done, failed, busy_text="正在后台同步（新游戏 / 目录 / 更新）…")
+
+    def _sync_summary(self, result: dict) -> str:
+        parts: list[str] = []
+        new_games = result.get("new_games") or []
+        if new_games:
+            preview = "、".join(new_games[:2]) + ("…" if len(new_games) > 2 else "")
+            parts.append(f"新游戏 {len(new_games)} 个（{preview}）")
+        catalog = result.get("catalog") or {}
+        if catalog and not catalog.get("first_run"):
+            per = catalog.get("per_source") or {}
+            text = f"目录 {catalog.get('total', 0)} 条（风 {per.get('fling', 0)} / 幸 {per.get('xiaoxing', 0)}）"
+            changes = []
+            if catalog.get("added"):
+                changes.append(f"新增 {catalog['added']}")
+            if catalog.get("updated"):
+                changes.append(f"更新 {catalog['updated']}")
+            if changes:
+                text += " " + "、".join(changes)
+            parts.append(text)
+        trainer = result.get("trainer") or {}
+        if trainer.get("total"):
+            if trainer.get("update"):
+                parts.append(f"{trainer['update']} 个修改器有新版")
+            elif trainer.get("error"):
+                parts.append(f"{trainer['error']} 个修改器检查失败")
+            else:
+                parts.append(f"{trainer.get('total', 0)} 个修改器已是最新")
+        info = result.get("app_update") or {}
+        if info.get("ok"):
+            parts.append(f"软件已是最新 v{info.get('current')}" if not info.get("has_update") else f"软件有新版本 v{info.get('latest')}")
+        elif info:
+            parts.append("软件更新检查失败")
+        if result.get("errors"):
+            parts.append(f"{len(result['errors'])} 项检查失败")
+        if not parts:
+            parts.append("完成")
+        return "已同步 · " + "；".join(parts)
 
     def _update_chips(self) -> None:
         """来源开关改了以后重建来源 Chip（Chip 不支持原地改文字）。"""
@@ -1119,6 +1321,10 @@ class MainWindow:
     # 动作：扫描 / 目录 / 更新
     # =================================================================
     def on_scan(self, show_dialog: bool = True) -> None:
+        if self._sync_running:
+            self._set_status("正在后台同步中，请稍候…")
+            return
+
         def job():
             return self.app.scan_installed(progress=lambda text: self.post(lambda: self._set_status(text)))
 
@@ -1146,6 +1352,10 @@ class MainWindow:
         return f"扫描完成：{total} 个游戏 · " + " / ".join(parts)
 
     def on_scan_library(self) -> None:
+        if self._sync_running:
+            self._set_status("正在后台同步中，请稍候…")
+            return
+
         def job():
             return self.app.scan_library(progress=lambda text: self.post(lambda: self._set_status(text)))
 
@@ -1170,6 +1380,10 @@ class MainWindow:
         self.run_bg(job, done, busy_text="正在扫描库内游戏…")
 
     def on_load_catalog(self, refresh: bool = False) -> None:
+        if self._sync_running:
+            self._set_status("正在后台同步中，请稍候…")
+            return
+
         def job():
             return self.app.load_catalog(
                 refresh=refresh,
@@ -1186,6 +1400,9 @@ class MainWindow:
         self.run_bg(job, done, busy_text="正在载入修改器目录…")
 
     def on_check_updates(self) -> None:
+        if self._sync_running:
+            self._set_status("正在后台同步中，请稍候…")
+            return
         entries = [e for e in self.app.entries() if self.app.registry.get(e.key)]
         if not entries:
             self._set_status("还没有已下载的修改器，先下载一个吧")
@@ -1462,7 +1679,8 @@ class MainWindow:
         cfg.manual_game_dirs = [str(d) for d in dirs]
         cfg.background_scrim = int(self._settings_widgets["scrim"].get())
         cfg.proxy = self._settings_widgets["proxy"].get().strip()
-        cfg.update_check_on_start = bool(self._settings_widgets["update_on_start"].get())
+        cfg.startup_sync = bool(self._settings_widgets["startup_sync"].get())
+        cfg.check_app_update_on_start = bool(self._settings_widgets["check_app_update_on_start"].get())
         cfg.machine_translate = bool(self._settings_widgets["machine_translate"].get())
         self.app.save_config()
         self.app.localizer.machine_translate = bool(cfg.machine_translate)
@@ -1485,6 +1703,9 @@ class MainWindow:
         self._settings_widgets["trainer_dir"].set("")
         self._settings_widgets["proxy"].set("")
         self._settings_widgets["scrim"].set(35)
+        self._settings_widgets["startup_sync"].set(True)
+        self._settings_widgets["check_app_update_on_start"].set(True)
+        self._settings_widgets["machine_translate"].set(False)
         self._set_status("已恢复默认设置")
 
     def on_change_wallpaper(self) -> None:
@@ -1521,6 +1742,112 @@ class MainWindow:
         self.refresh_catalog_table()
 
     # =================================================================
+    # 软件自身更新（GitHub 仓库 energeticghy/fling-game-manager）
+    # =================================================================
+    RELEASES_PAGE = "https://github.com/energeticghy/fling-game-manager/releases"
+
+    def on_open_repo(self) -> None:
+        webbrowser.open(self.RELEASES_PAGE)
+
+    def on_check_app_update(self) -> None:
+        if self._sync_running:
+            self._set_status("正在后台同步中，请稍候…")
+            return
+
+        def job():
+            from .selfupdate import check_latest
+
+            return check_latest(config=self.app.config, force=True)
+
+        def done(info):
+            if not info.get("ok"):
+                self._set_status("检查软件更新失败")
+                messagebox.showwarning(
+                    "检查软件更新",
+                    f"检查失败：{info.get('error') or '未知错误'}\n\n可稍后再试，或前往 GitHub 查看：\n{self.RELEASES_PAGE}",
+                )
+                return
+            if info.get("has_update"):
+                self._prompt_app_update(info)
+            else:
+                self._set_status(f"软件已是最新版本：v{info.get('current')}")
+                messagebox.showinfo(
+                    "检查软件更新",
+                    f"当前版本 v{info.get('current')} 已是最新。\n（GitHub 最新版本：v{info.get('latest')}）",
+                )
+
+        self.run_bg(job, done, busy_text="正在检查软件更新…")
+
+    def _prompt_app_update(self, info: dict) -> None:
+        notes = info.get("notes") or []
+        note_text = "\n".join(f"· {n}" for n in notes[:8]) if notes else "（这次发布没有写更新说明）"
+        release = info.get("release_date") or ""
+        msg = (
+            f"发现新版本 v{info.get('latest')}（当前 v{info.get('current')}）{(' · ' + release) if release else ''}\n\n"
+            f"{note_text}\n\n是否现在下载并安装？\n选「否」会打开 GitHub Release 页面，可手动下载。"
+        )
+        if messagebox.askyesno("发现新版本", msg):
+            self._download_and_install_update(info)
+        else:
+            webbrowser.open(info.get("page_url") or self.RELEASES_PAGE)
+
+    def _download_and_install_update(self, info: dict) -> None:
+        def job():
+            from .selfupdate import download_installer
+
+            def progress(done_bytes, total):
+                now = time.time()
+                if now - self._last_progress < 0.15:
+                    return
+                self._last_progress = now
+                percent = (done_bytes / total * 100) if total else None
+
+                def update():
+                    if percent is None:
+                        self._set_status(f"正在下载新版本… {done_bytes / 1048576:.1f} MB")
+                        self._show_progress(None)
+                    else:
+                        self._set_status(f"正在下载新版本… {percent:.0f}%")
+                        self._show_progress(percent)
+
+                self.post(update)
+
+            return download_installer(info, config=self.app.config, progress=progress)
+
+        def done(path):
+            self._set_status("新版本安装包已下载完成")
+            if not messagebox.askyesno(
+                "下载完成",
+                f"新版本安装包已下载到：\n{path}\n\n现在开始安装吗？\n（程序会自动退出并启动安装程序，配置和已下载的修改器都会保留）",
+            ):
+                return
+            try:
+                import subprocess
+
+                subprocess.Popen(
+                    [
+                        str(path),
+                        "/SILENT",
+                        "/SUPPRESSMSGBOXES",
+                        "/NORESTART",
+                        "/CLOSEAPPLICATIONS",
+                        "/DIR=" + str(paths.app_root()),
+                    ]
+                )
+            except Exception as exc:
+                messagebox.showerror("启动安装程序失败", f"{exc}\n\n请手动运行：{path}")
+                return
+            self.root.after(900, self.on_close)
+
+        def failed(exc):
+            messagebox.showerror(
+                "下载新版本失败",
+                f"{exc}\n\n也可以到 GitHub 手动下载：\n{info.get('page_url') or self.RELEASES_PAGE}",
+            )
+
+        self.run_bg(job, done, failed, busy_text="正在下载新版本…")
+
+    # =================================================================
     # 帮助 / 退出
     # =================================================================
     def on_open_help(self) -> None:
@@ -1550,6 +1877,7 @@ class MainWindow:
             "自动扫描 Steam / Epic / GOG 游戏，匹配风灵月影与小幸修改器，一键下载、启动、检查更新。\n\n"
             "本工具只读取本地游戏清单并从公开网站下载修改器，不修改游戏文件。\n"
             "修改器版权归原作者（FLiNG / 小幸）所有，仅供个人学习研究使用。\n\n"
+            "项目主页：https://github.com/energeticghy/fling-game-manager\n\n"
             f"数据目录：{paths.data_dir()}",
         )
 

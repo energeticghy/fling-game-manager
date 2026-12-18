@@ -1,10 +1,15 @@
-# 风灵月影、小幸游戏管理器 v2.0.1
+# 风灵月影、小幸游戏管理器 v2.1.0
 
 自动扫描本机 **Steam / Epic / GOG** 游戏 → 同时匹配 **风灵月影**（flingtrainer.com）与 **小幸修改器**（xiaoxingjie.com）→ 一键下载、启动、检查更新，并把英文游戏名显示成中文。
 
-![主界面](shots/final_main_v201.png)
+![主界面](shots/final_main_v210.png)
 
 ## 功能
+
+- **启动自动同步（v2.1）**：每次打开程序后台扫描新安装的游戏、重新同步风灵月影 / 小幸 目录、
+  检查已装修改器是否有新版、刷新 GOG Galaxy 库；结果汇总在底部状态栏
+- **软件更新检测（v2.1）**：到 [GitHub 仓库](https://github.com/energeticghy/fling-game-manager) 的
+  `version.json` / Releases 检查新版本，弹窗说明更新内容并支持一键下载安装
 
 - **两个修改器来源**：风灵月影 768 个修改器 + 小幸 57 个中文游戏修改器，界面里用「来源」列区分，可单独开关
 - **只扫三个平台**：Steam / Epic / GOG（2.x 起移除微软商店 / EA / Ubisoft / 战网，因为会有BUG，所以暂时下线）
@@ -16,7 +21,7 @@
   小幸优先 MediaFire，纯网盘条目会提示手动下载；启动默认无窗口、不闪黑框
 - **更新检查**：比对站点最新版本，行内直接「一键更新」；支持批量更新
 - **界面**：壁纸 + 磨砂半透明面板 + 自绘半透明列表（壁纸能透过行），高 DPI 自适应；
-  **启动不创建控制台窗口**（windowed 打包）
+  **启动不创建控制台窗口**（windowed 打包）；v2.1 换新图标并加大四周留白
 - **便携模式**：配置 / 已下载修改器 / 缓存 / 日志都在程序目录，不写 AppData
 
 ## 截图
@@ -27,7 +32,7 @@
 
 ## 快速开始
 
-- **安装版**：运行 `dist/installer/FlingGameManager-Setup-v2.0.1.exe`（默认装到 `C:\FLYYGLQ`，
+- **安装版**：运行 `dist/installer/FlingGameManager-Setup-v2.1.0.exe`（默认装到 `C:\FLYYGLQ`，
   老版本会原地升级，配置与已下载修改器保留）
 - **便携版**：`dist/FlingGameManager/` 整个文件夹拷走即可用
 - **源码方式**：`python main.py`（需要 Python 3.10+ 与 `requests beautifulsoup4 lxml pillow`），
@@ -86,6 +91,12 @@ fling-gm-src/
 ├─ tools/                  自检与测试脚本
 └─ installer/              Inno Setup 安装脚本
 ```
+
+## 软件更新
+
+- 仓库里的 [`version.json`](version.json) 是更新数据源：`version` / `release_date` / `notes` / `download_url`
+- 客户端检查顺序：`raw.githubusercontent.com` → `cdn.jsdelivr.net` → GitHub Releases API
+- 发新版流程：改版本号 → 打包 → 建 GitHub Release 并上传 `FlingGameManager-Setup-vX.Y.Z.exe` → 更新 `version.json` 并推送
 
 ## 数据来源与免责声明
 

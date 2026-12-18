@@ -1,0 +1,14 @@
+{
+  "version": "2.1.0",
+  "release_date": "2026-12-18",
+  "notes": [
+    "新增：启动时后台自动同步 —— 扫描新安装的游戏、同步风灵月影 / 小幸 修改器目录、检查已装修改器与软件自身更新",
+    "新增：软件更新检测 —— 到 GitHub 仓库检查新版本，可一键下载并安装",
+    "新增：全新蓝发女仆图标（exe、窗口、桌面与开始菜单快捷方式）",
+    "优化：界面留白 —— 右侧版本胶囊 / 工具按钮 / 左侧图标不再贴边，整体边距更舒服",
+    "修复：桌面快捷方式指向已删除的旧图标文件导致图标空白",
+    "优化：启动同步时自动把 GOG Galaxy 库内游戏一起刷新（有 Galaxy 时）"
+  ],
+  "download_url": "https://github.com/energeticghy/fling-game-manager/releases/download/v2.1.0/FlingGameManager-Setup-v2.1.0.exe",
+  "page_url": "https://github.com/energeticghy/fling-game-manager/releases"
+}

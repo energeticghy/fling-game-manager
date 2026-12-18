@@ -66,6 +66,9 @@ class App:
         self.messages: list[str] = []
         self.library_message: str = ""
         self.last_scan_at: str = ""
+        # v2.1：启动同步的结果（新增/更新/移除的修改器、新发现的本机游戏）
+        self.catalog_sync: dict = {}
+        self.new_games: list[Game] = []
 
         self.rows_installed: list[TrainerStatus] = []
         self.rows_library: list[TrainerStatus] = []
@@ -148,6 +151,8 @@ class App:
         cache.save_json(paths.library_path(), payload)
 
     def scan_installed(self, progress: ProgressCb | None = None) -> list[Game]:
+        previous_keys = {g.key for g in self.installed_games}
+        had_previous = bool(self.installed_games)
         try:
             scanners = _ensure_scanners()
         except Exception as exc:
@@ -157,6 +162,16 @@ class App:
         games, messages = scanners.scan_installed(self.config, progress=progress)
         self.localizer.fill_games(games)
         self._fill_steam_chinese(games)
+        # 第一次扫描（没有旧数据）不算“新发现”；之后每发现一个不在旧列表里的游戏就是新装的
+        self.new_games = (
+            [g for g in games if g.installed and g.key not in previous_keys] if had_previous else []
+        )
+        if self.new_games:
+            log.info(
+                "发现新安装的游戏 %d 个：%s",
+                len(self.new_games),
+                "、".join(g.display_name for g in self.new_games[:5]),
+            )
         self.installed_games = games
         self.messages = list(messages)
         self.save_library()
@@ -195,6 +210,8 @@ class App:
         refresh: bool = False,
         progress: ProgressCb | None = None,
     ) -> list[TrainerEntry]:
+        previous = {e.key: e for e in self.catalog_rows}
+        previous_total = len(previous)
         entries: list[TrainerEntry] = []
         messages: list[str] = []
         for source in self.enabled_sources():
@@ -218,8 +235,62 @@ class App:
         self._match_index = build_index(self.catalog_rows)
         self._match_cache.clear()
         self._status_by_game.clear()
+        # v2.1：和上一次目录比较，给启动同步报告“新增/更新了多少修改器”
+        first_run = previous_total == 0
+        added = [e for e in self.catalog_rows if e.key not in previous]
+        updated = [
+            e
+            for e in self.catalog_rows
+            if e.key in previous
+            and (
+                e.file_date != previous[e.key].file_date
+                or e.version != previous[e.key].version
+                or e.title != previous[e.key].title
+            )
+        ]
+        removed = [key for key in previous if key not in self._entry_by_key]
+        self.catalog_sync = {
+            "first_run": first_run,
+            "added": 0 if first_run else len(added),
+            "updated": 0 if first_run else len(updated),
+            "removed": 0 if first_run else len(removed),
+            "total": len(self.catalog_rows),
+            "new_items": [e.display_title for e in added][:8],
+            "updated_items": [e.display_title for e in updated][:8],
+            "per_source": {src: len(self.catalogs.get(src) or []) for src in ("fling", "xiaoxing")},
+            "refreshed": bool(refresh),
+        }
+        if not first_run and (self.catalog_sync["added"] or self.catalog_sync["updated"]):
+            log.info(
+                "目录同步：新增 %d 个、更新 %d 个修改器（共 %d 条）",
+                self.catalog_sync["added"],
+                self.catalog_sync["updated"],
+                len(self.catalog_rows),
+            )
         self.rebuild_rows()
         return self.catalog_rows
+
+    def check_all_installed_updates(self, progress: ProgressCb | None = None) -> dict[str, int]:
+        """逐个检查已下载修改器在站点上有没有新版本（启动同步用）。"""
+        entries = [e for e in self.entries() if self.registry.get(e.key)]
+        results = {"total": len(entries), "update": 0, "latest": 0, "error": 0}
+        for index, entry in enumerate(entries, start=1):
+            if progress:
+                progress(f"检查修改器更新 {index}/{len(entries)}：{entry.display_title}")
+            try:
+                result = self.check_update(entry)
+            except Exception as exc:
+                log.warning("检查修改器更新失败 %s: %s", entry.key, exc)
+                results["error"] += 1
+                continue
+            state = result.get("state")
+            if state == "update":
+                results["update"] += 1
+            elif state == "latest":
+                results["latest"] += 1
+            else:
+                results["error"] += 1
+        return results
 
     def entries(self) -> list[TrainerEntry]:
         return self.catalog_rows
