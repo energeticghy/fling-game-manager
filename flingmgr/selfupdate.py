@@ -154,6 +154,8 @@ def check_latest(
         if isinstance(cached, dict) and now - float(cached.get("checked_ts") or 0) < CACHE_TTL_SECONDS:
             result = dict(cached)
             result["cached"] = True
+            # current 必须用本次调用传入的版本（缓存里存的可能是旧版本号）
+            result["current"] = current
             result["has_update"] = bool(result.get("latest")) and is_newer(str(result.get("latest")), current)
             return result
 
